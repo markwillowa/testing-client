@@ -1,6 +1,7 @@
 // Must stay the first import: the modules below read the environment as they load.
 import './src/env.js';
 
+import fs from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -16,11 +17,22 @@ const require = createRequire(import.meta.url);
 
 const port = process.env.PORT || 3338;
 const CLIENT_PUBLIC_URL = process.env.CLIENT_PUBLIC_URL || 'http://localhost:8000';
-const ENABLE_WSPROXY = process.env.ENABLE_WSPROXY === 'true';
-const ENABLE_STATIC_SERVE = process.env.ENABLE_STATIC_SERVE === 'true';
+// The browser game needs both the WebSocket proxy and the static client, so they are on unless
+// .env turns them off explicitly with "false" (previously a missing .env silently disabled them).
+const ENABLE_WSPROXY = process.env.ENABLE_WSPROXY !== 'false';
+const ENABLE_STATIC_SERVE = process.env.ENABLE_STATIC_SERVE !== 'false';
 const ESRGAN_ENABLED = process.env.ESRGAN_ENABLED === 'true';
 const ESRGAN_CACHE_DIR = process.env.ESRGAN_CACHE_DIR || './upscaled_cache';
-const ROBROWSER_PATH = process.env.ROBROWSER_PATH || '../roBrowserLegacy';
+/**
+ * Pick the roBrowserLegacy checkout: ROBROWSER_PATH when set, otherwise the first sibling folder
+ * that exists (upstream name, this project's repo name, or the short local name).
+ */
+function resolveRobrowserPath() {
+  if (process.env.ROBROWSER_PATH) return process.env.ROBROWSER_PATH;
+  const candidates = ['../roBrowserLegacy', '../testing-legacy', '../rolegacy'];
+  return candidates.find((c) => fs.existsSync(path.resolve(import.meta.dirname, c))) || candidates[0];
+}
+const ROBROWSER_PATH = resolveRobrowserPath();
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 /**
