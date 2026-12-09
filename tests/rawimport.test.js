@@ -139,3 +139,36 @@ test('?url: answers a JS module whose default export is the file URL', async () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('aliases are rewritten relative to the importing module, so a path prefix still works', async () => {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, 'tmp-rel-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'src', 'UI', 'Components'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'main.js'), "import Online from 'App/Online.js';\nimport('Core/Configs.js');\n");
+    fs.writeFileSync(
+      path.join(dir, 'src', 'UI', 'Components', 'Box.js'),
+      "import $ from 'jquery';\nimport { x } from 'lodash';\nimport y from './y.js';\n"
+    );
+    const handler = createRawImportMiddleware(dir);
+    const get = (urlPath) => new Promise((resolve) => {
+      const res = {
+        status() { return this; },
+        set() { return this; },
+        send(body) { resolve(body); return this; },
+        end() { resolve(null); return this; },
+      };
+      handler({ method: 'GET', path: urlPath, query: {}, headers: {} }, res, () => resolve(null));
+    });
+
+    assert.strictEqual(
+      await get('/src/main.js'),
+      "import Online from './App/Online.js';\nimport('./Core/Configs.js');\n"
+    );
+    assert.strictEqual(
+      await get('/src/UI/Components/Box.js'),
+      "import $ from '../../Vendors/jquery-1.9.1.js';\nimport { x } from '../../../node_modules/lodash-es/lodash.default.js';\nimport y from './y.js';\n"
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

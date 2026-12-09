@@ -71,29 +71,25 @@ const DYNAMIC_IMPORT_RE = /(import\s*\(\s*)(["'])((?:(?!\2).)+)\2/g;
 const _jsCache = new Map();
 
 /**
- * Rewrite bare/alias specifiers in JS source code to absolute paths.
- */
-/**
  * Replace a single specifier match if it's a known alias.
  */
-function replaceSpecifier(match, prefix, quote, specifier) {
+function replaceSpecifier(fromPath, match, prefix, quote, specifier) {
   // Skip relative and absolute paths — they don't need rewriting
   if (specifier.startsWith('.') || specifier.startsWith('/')) {
     return match;
   }
 
   for (const alias of ALIAS_KEYS) {
+    let target = null;
     if (alias.endsWith('/')) {
       // Directory alias: 'Core/' → '/src/Core/'
-      if (specifier.startsWith(alias)) {
-        const rewritten = IMPORT_ALIASES[alias] + specifier.slice(alias.length);
-        return `${prefix}${quote}${rewritten}${quote}`;
-      }
-    } else {
+      if (specifier.startsWith(alias)) target = IMPORT_ALIASES[alias] + specifier.slice(alias.length);
+    } else if (specifier === alias) {
       // Exact bare specifier: 'jquery' → '/src/Vendors/jquery-1.9.1.js'
-      if (specifier === alias) {
-        return `${prefix}${quote}${IMPORT_ALIASES[alias]}${quote}`;
-      }
+      target = IMPORT_ALIASES[alias];
+    }
+    if (target) {
+      return `${prefix}${quote}${relativeTo(fromPath, target)}${quote}`;
     }
   }
 
@@ -101,11 +97,23 @@ function replaceSpecifier(match, prefix, quote, specifier) {
 }
 
 /**
- * Rewrite bare/alias specifiers in JS source code to absolute paths.
+ * The path from the module at `fromPath` to `target` (both from the served root), e.g.
+ * '/src/main.js' → '/src/App/Online.js' gives './App/Online.js'. Relative specifiers keep working
+ * when a reverse proxy serves the game under a path prefix (https://myragnarokonline.site/play/);
+ * '/src/App/Online.js' would leave the prefix and reach the site behind it.
  */
-function rewriteImports(source) {
-  let result = source.replace(STATIC_IMPORT_RE, replaceSpecifier);
-  result = result.replace(DYNAMIC_IMPORT_RE, replaceSpecifier);
+function relativeTo(fromPath, target) {
+  const relative = path.posix.relative(path.posix.dirname(fromPath), target);
+  return relative.startsWith('.') ? relative : `./${relative}`;
+}
+
+/**
+ * Rewrite bare/alias specifiers in the JS module served at `fromPath` to paths relative to it.
+ */
+function rewriteImports(source, fromPath) {
+  const replace = (...args) => replaceSpecifier(fromPath, ...args);
+  let result = source.replace(STATIC_IMPORT_RE, replace);
+  result = result.replace(DYNAMIC_IMPORT_RE, replace);
   return result;
 }
 
@@ -228,7 +236,7 @@ function createRawImportMiddleware(rootDir) {
         fs.readFile(resolved, 'utf8', (readErr, source) => {
           if (readErr) return next();
 
-          const rewritten = rewriteImports(source);
+          const rewritten = rewriteImports(source, req.path);
           const etag = crypto.createHash('md5').update(rewritten).digest('hex').slice(0, 16);
 
           // Cache result
