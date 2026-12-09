@@ -127,7 +127,7 @@ test('?url: answers a JS module whose default export is the file URL', async () 
     });
     assert.strictEqual(outcome.status, 200);
     assert.match(outcome.type, /javascript/);
-    assert.strictEqual(outcome.body, 'export default "/src/Vendors/liblua5.1.wasm";\n');
+    assert.strictEqual(outcome.body, 'export default new URL("./liblua5.1.wasm", import.meta.url).href;\n');
 
     const missing = await new Promise((resolve) => {
       const out = { status: 200 };

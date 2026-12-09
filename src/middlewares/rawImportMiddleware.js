@@ -153,7 +153,10 @@ function createRawImportMiddleware(rootDir) {
         }
         res.set('Content-Type', 'application/javascript; charset=utf-8');
         res.set('Cache-Control', 'no-cache');
-        res.send(`export default ${JSON.stringify(req.path)};\n`);
+        // Relative to this module's own URL, so it still works when a reverse proxy serves the
+        // game under a path prefix (e.g. https://myragnarokonline.site/play/).
+        const name = './' + encodeURIComponent(path.posix.basename(req.path));
+        res.send(`export default new URL(${JSON.stringify(name)}, import.meta.url).href;\n`);
       });
     }
 
