@@ -198,7 +198,10 @@ function createRawImportMiddleware(rootDir) {
 
         res.set('Content-Type', 'application/javascript; charset=utf-8');
         res.set('ETag', `"${etag}"`);
-        res.set('Cache-Control', 'public, max-age=86400');
+        // Revalidate every load, like the rewritten JS below (ETag makes it a cheap 304). A
+        // long max-age let browsers keep a component's old HTML/CSS for a day after a deploy
+        // while its JS updated, and the new JS crashed on the old markup.
+        res.set('Cache-Control', 'no-cache');
         res.send(jsModule);
       });
     }

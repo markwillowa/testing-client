@@ -172,3 +172,28 @@ test('aliases are rewritten relative to the importing module, so a path prefix s
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('?raw: the module is revalidated on every load, so a deploy cannot pair new JS with old HTML', async () => {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, 'tmp-raw-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'src', 'UI'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'UI', 'Window.html'), '<div class="grid"></div>');
+    const handler = createRawImportMiddleware(dir);
+    const outcome = await new Promise((resolve) => {
+      const out = { status: 200, headers: {}, body: null };
+      const res = {
+        status(code) { out.status = code; return this; },
+        set(name, value) { out.headers[name] = value; return this; },
+        send(body) { out.body = body; resolve(out); return this; },
+        end() { resolve(out); return this; },
+      };
+      handler({ method: 'GET', path: '/src/UI/Window.html', query: { raw: '' }, headers: {} }, res, () => resolve(out));
+    });
+    assert.strictEqual(outcome.status, 200);
+    assert.strictEqual(outcome.body, 'export default "<div class=\\"grid\\"></div>";\n');
+    assert.strictEqual(outcome.headers['Cache-Control'], 'no-cache');
+    assert.ok(outcome.headers.ETag, 'an ETag keeps revalidation a cheap 304');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
