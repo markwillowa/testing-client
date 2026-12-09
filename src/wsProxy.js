@@ -20,6 +20,20 @@ const DEFAULT_ALLOWED_TARGETS = [
  * host networking (Kubernetes, Docker Desktop on macOS/Windows, remote rAthena hosts). The
  * localhost-only default is preserved when the variable is absent or empty.
  */
+/**
+ * True when the page asking for the socket was served by this same server (its Origin's host:port is
+ * the Host the upgrade was sent to). That is the roBrowser page from ENABLE_STATIC_SERVE, so it needs
+ * no CLIENT_PUBLIC_URL / CORS_ORIGINS entry. Pages on any other origin still need one.
+ */
+function isSameOrigin(origin, req) {
+  try {
+    const host = req.headers.host;
+    return Boolean(host) && new URL(origin).host.toLowerCase() === String(host).toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 function parseAllowedTargets(value) {
   return value ? value.split(',').map((s) => s.trim()) : [...DEFAULT_ALLOWED_TARGETS];
 }
@@ -64,7 +78,7 @@ function attachWsProxy(server, {
     }
 
     const origin = req.headers.origin;
-    if (origin && allowedOrigins && allowedOrigins !== '*' && !allowedOrigins.includes(origin)) {
+    if (origin && allowedOrigins && allowedOrigins !== '*' && !allowedOrigins.includes(origin) && !isSameOrigin(origin, req)) {
       logger.warn(`WS proxy refused origin ${origin}`);
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;

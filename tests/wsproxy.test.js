@@ -171,6 +171,20 @@ test('a page from another origin cannot open the proxy; the game page and non-br
   assert.strictEqual(await outcome(new WebSocket(url)), 'opened'); // no Origin: not a browser page
 });
 
+test('a page served by the proxy\'s own host is let in without being listed', async () => {
+  const outcome = (ws) => new Promise((resolve) => {
+    ws.on('open', () => { resolve('opened'); ws.close(); });
+    ws.on('unexpected-response', (req, res) => resolve(res.statusCode));
+    ws.on('error', () => resolve('error'));
+  });
+  const url = `ws://127.0.0.1:${proxyPort}/ws/127.0.0.1:${rathenaPort}`;
+
+  // Same host:port as the upgrade request, e.g. http://52.63.183.124:3338 opening ws://52.63.183.124:3338
+  assert.strictEqual(await outcome(new WebSocket(url, { origin: `http://127.0.0.1:${proxyPort}` })), 'opened');
+  // Same host, other port: a different origin, still refused
+  assert.strictEqual(await outcome(new WebSocket(url, { origin: `http://127.0.0.1:${proxyPort + 1}` })), 403);
+});
+
 /** A proxy of its own, for limits the shared one does not set. */
 async function limitedProxy(options) {
   const server = http.createServer((req, res) => res.end());
