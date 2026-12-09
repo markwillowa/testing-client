@@ -138,6 +138,25 @@ function createRawImportMiddleware(rootDir) {
   return function rawImportMiddleware(req, res, next) {
     if (req.method !== 'GET') return next();
 
+    // ── 0. Handle ?url imports (Vite-style: the module's default export is the file's URL) ──
+    // e.g. src/DB/Loaders/LuaRuntime.js imports 'Vendors/liblua5.1.wasm?url'. Without this the
+    // browser receives the .wasm itself as a module script and refuses it (MIME application/wasm).
+    if ('url' in req.query && !('raw' in req.query)) {
+      const resolved = resolveInside(rootDir, req.path);
+      if (!resolved || hasDotSegment(req.path)) {
+        return res.status(403).send('Forbidden');
+      }
+
+      return fs.stat(resolved, (err, stats) => {
+        if (err || !stats.isFile()) {
+          return res.status(404).send('File not found');
+        }
+        res.set('Content-Type', 'application/javascript; charset=utf-8');
+        res.set('Cache-Control', 'no-cache');
+        res.send(`export default ${JSON.stringify(req.path)};\n`);
+      });
+    }
+
     // ── 1. Handle ?raw imports ──
     if ('raw' in req.query) {
       const resolved = resolveInside(rootDir, req.path);

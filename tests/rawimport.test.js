@@ -100,3 +100,42 @@ test('the alias table covers every bare specifier the sources import', () => {
     );
   }
 });
+
+// ?url (Vite-style URL import, e.g. 'Vendors/liblua5.1.wasm?url') must keep the same containment.
+for (const [urlPath, why] of MUST_FORBID) {
+  test(`?url: 403 for ${urlPath} — ${why}`, async () => {
+    const { status } = await request(urlPath, { url: '' });
+    assert.strictEqual(status, 403, `expected 403, middleware answered ${status}`);
+  });
+}
+
+test('?url: answers a JS module whose default export is the file URL', async () => {
+  const dir = fs.mkdtempSync(path.join(import.meta.dirname, 'tmp-url-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'src', 'Vendors'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'Vendors', 'liblua5.1.wasm'), Buffer.from([0, 97, 115, 109]));
+    const handler = createRawImportMiddleware(dir);
+    const outcome = await new Promise((resolve) => {
+      const out = { status: 200, body: null, type: null };
+      const res = {
+        status(code) { out.status = code; return this; },
+        set(name, value) { if (name === 'Content-Type') out.type = value; return this; },
+        send(body) { out.body = body; resolve(out); return this; },
+        end() { resolve(out); return this; },
+      };
+      handler({ method: 'GET', path: '/src/Vendors/liblua5.1.wasm', query: { url: '' }, headers: {} }, res, () => resolve(out));
+    });
+    assert.strictEqual(outcome.status, 200);
+    assert.match(outcome.type, /javascript/);
+    assert.strictEqual(outcome.body, 'export default "/src/Vendors/liblua5.1.wasm";\n');
+
+    const missing = await new Promise((resolve) => {
+      const out = { status: 200 };
+      const res = { status(c) { out.status = c; return this; }, set() { return this; }, send() { resolve(out); return this; } };
+      handler({ method: 'GET', path: '/src/Vendors/nope.wasm', query: { url: '' }, headers: {} }, res, () => resolve(out));
+    });
+    assert.strictEqual(missing.status, 404);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
